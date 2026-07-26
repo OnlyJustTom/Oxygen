@@ -3,4 +3,6 @@ project(oxygen)
 
 set(CMAKE_CXX_STANDARD 20)
 
-add_executable(oxy src/main.cpp)
+
+add_executable(oxy src/main.cpp
+        src/Tokenize.hpp)

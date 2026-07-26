@@ -1,1 +1,1 @@
-return 67;
+exit 68;
