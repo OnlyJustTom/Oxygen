@@ -5,32 +5,11 @@
 #include <sstream>
 #include <vector>
 
-#include "./Tokenize.hpp"
+#include "./parser.hpp"
+#include "./tokenize.hpp"
+#include "./codeGen.hpp"
 
 using namespace std;
-
-
-static string tokensToAsm(const vector<Token>& tokens) {
-    string asmStr = "global _start\n_start:\n";
-    for (int i = 0; i < tokens.size(); i++) {
-        const Token& token = tokens.at(i);
-
-        if (token.type == TokenType::exit) {
-            //Return with a value "return x;" -> return x
-            if (i + 1 < tokens.size() && (tokens.at(i + 1).type == TokenType::int_lit)) {
-                if (i + 2 < tokens.size() && tokens.at(i + 2).type == TokenType::semi) {}
-                asmStr += "     mov rax, 60\n     mov rdi, " + tokens.at(i + 1).value.value() + "\n";
-            }
-
-            //Return with no value "return;" -> return 0
-            if (i + 1 < tokens.size() && (tokens.at(i + 1).type == TokenType::semi)) {
-                asmStr += "     mov rax, 60\n     mov rdi, 0\n";
-            }
-            asmStr += "     syscall";
-        }
-    }
-    return asmStr;
-}
 
 int main (int argc, char* argv[]) {
     /* arv 1 = input file
@@ -52,13 +31,23 @@ int main (int argc, char* argv[]) {
         contents = contents_stream.str();
     }
 
+    Tokenizer tokenizer(std::move(contents));
+    vector<Token> tokens = tokenizer.tokenize();
+    Parser parser(tokens);
+    std::optional<node::Exit> tree = parser.parse();
+    if (!tree.has_value()) {
+        std::cerr << "No exit statement found" << std::endl;
+        exit(EXIT_FAILURE);
+    }
+    CodeGen codeGen(std::move(tree.value()));
     {
-        Tokenizer tokenizer(std::move(contents));
-        vector<Token> tokens = tokenizer.tokenize();
-        string asmStr = tokensToAsm(tokens);
+        string asmStr = codeGen.codeGen();
         fstream outputFile("../out.asm", ios::out);
         outputFile << asmStr;
     }
+
+    system("nasm -f elf64 ../out.asm");
+    system("ld -o ../out ../out.o");
 
     return EXIT_SUCCESS;
 }

@@ -80,8 +80,8 @@ class Tokenizer {
 
     private:
 
-        [[nodiscard]] std::optional<char> peakToken(int ahead = 1) const {
-            if (_cIndex + ahead >= _src.length()) {
+        [[nodiscard]] inline std::optional<char> peakToken(int ahead = 1) const {
+            if (_cIndex + ahead > _src.length()) {
                 return std::nullopt;
             }
             else {
@@ -89,12 +89,12 @@ class Tokenizer {
             }
         }
 
-        char consumeToken() {
+        inline char consumeToken() {
             return _src.at(_cIndex++);
         }
 
         const std::string _src;
-        int _cIndex = 0;
+        size_t _cIndex = 0;
 
 };
 
