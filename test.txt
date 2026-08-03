@@ -1,4 +1,3 @@
-let x = 64;
-let y = 10;
-let z = x;
-exit (z);
+include <testinc.h>
+include <test2.h>
+exit (y);

@@ -12,6 +12,10 @@
 
 namespace node {
 
+    struct Include {
+        Token ident;
+    };
+
     struct ExprIntLit {
         Token int_lit;
     };
@@ -130,6 +134,7 @@ public:
         }
         return {};
     }
+
 
     std::optional<node::Program> parseProgram() {
         node::Program program;

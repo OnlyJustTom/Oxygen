@@ -22,7 +22,9 @@ enum class TokenType {
     ident,
     let,
     equal,
-    //inc
+    inc,
+    less,
+    greater,
 };
 
 
@@ -41,7 +43,7 @@ class Tokenizer {
 
     inline std::vector<Token> tokenize() {
          std::string buf;
-         std::vector<Token> tokens;
+         std::vector<Token> rawTokens;
          while (peekChar().has_value()) {
              if (std::isalpha(peekChar().value())) {
                  buf.push_back(consumeChar());
@@ -49,17 +51,37 @@ class Tokenizer {
                      buf.push_back(consumeChar());
                  }
                  if (buf == "exit") {
-                     tokens.push_back(Token{.type = TokenType::exit});
+                     rawTokens.push_back(Token{.type = TokenType::exit});
                      buf.clear();
                      continue;
                  }
                  if (buf == "let") {
-                     tokens.push_back(Token{.type = TokenType::let});
+                     rawTokens.push_back(Token{.type = TokenType::let});
                      buf.clear();
                      continue;
                  }
+                 //Include keyword syntax check here
+                 if (buf == "include") {
+                     buf.clear();
+                     consumeChar(); //Consume space between include keyword and '<' char
+                     consumeChar(); //Consume '<' char
+                     //Gets path to header file
+                     constexpr size_t MAX_PATH_LENGTH = 256;
+                     while (peekChar().has_value() && peekChar().value() != '>' && buf.length() < MAX_PATH_LENGTH) {
+                         buf.push_back(consumeChar());
+                     }
+                     if (peekChar().has_value() && peekChar().value() == '>') {
+                         consumeChar(); //Consume '>'
+                         rawTokens.push_back(Token{.type = TokenType::inc, .value = buf});
+                         buf.clear();
+                     } else {
+                         std::cerr << "Expected '>' to close include statement" << std::endl;
+                         exit(EXIT_FAILURE);
+                     }
+                     continue;
+                 }
                  else {
-                     tokens.push_back(Token{.type = TokenType::ident, .value = buf});
+                     rawTokens.push_back(Token{.type = TokenType::ident, .value = buf});
                      buf.clear();
                      continue;
                  }
@@ -69,19 +91,19 @@ class Tokenizer {
                  while (peekChar().has_value() && std::isdigit(peekChar().value())) {
                      buf.push_back(consumeChar());
                  }
-                 tokens.push_back(Token{.type = TokenType::int_lit, .value = buf});
+                 rawTokens.push_back(Token{.type = TokenType::int_lit, .value = buf});
                  buf.clear();
              }
              else if (peekChar().value() == '(') {
                  consumeChar();
-                 tokens.push_back(Token{.type = TokenType::openParen});
+                 rawTokens.push_back(Token{.type = TokenType::openParen});
              }
              else if (peekChar().value() == ')') {
                  consumeChar();
-                 tokens.push_back(Token{.type = TokenType::closeParen});
+                 rawTokens.push_back(Token{.type = TokenType::closeParen});
              }
              else if (peekChar().value() == ';') {
-                 tokens.push_back(Token{.type = TokenType::semi});
+                 rawTokens.push_back(Token{.type = TokenType::semi});
                  consumeChar();
                  continue;
              }
@@ -89,15 +111,42 @@ class Tokenizer {
                  consumeChar();
                  continue;
              }
-
              else if (peekChar().value() == '=') {
-                 tokens.push_back(Token{.type = TokenType::equal});
+                 rawTokens.push_back(Token{.type = TokenType::equal});
+                 consumeChar();
+                 continue;
+             }
+             else if (peekChar().value() == '>') {
+                 rawTokens.push_back(Token{.type = TokenType::greater});
+                 consumeChar();
+                 continue;
+             }
+             else if (peekChar().value() == '<') {
+                 rawTokens.push_back(Token{.type = TokenType::less});
                  consumeChar();
                  continue;
              }
          }
+        //Check for include statements and recursively tokenise them
+        std::vector<Token> processedTokens;
+        for (int i = 0; i < rawTokens.size(); i++) {
+            if (rawTokens[i].type == TokenType::inc) {
+                if (rawTokens[i].value.has_value()) {
+                    std::string pathToFile = rawTokens[i].value.value();
+                    Tokenizer tokenizer(readFile(pathToFile));
+                    std::vector<Token> includedTokens = tokenizer.tokenize();
+                    processedTokens.insert(processedTokens.end(), includedTokens.begin(), includedTokens.end());
+                } else {
+                    std::cerr << "Include token missing file path" << std::endl;
+                    exit(EXIT_FAILURE);
+                }
+            }
+            else {
+                processedTokens.push_back(rawTokens[i]);
+            }
+        }
          _cIndex = 0;
-         return tokens;
+         return processedTokens;
      }
 
     private:
@@ -113,6 +162,13 @@ class Tokenizer {
 
         inline char consumeChar() {
             return _src.at(_cIndex++);
+        }
+
+        std::string readFile(const std::string& fileName) {
+            std::stringstream contents;
+            std::fstream file(fileName);
+            contents << file.rdbuf();
+            return contents.str();
         }
 
         const std::string _src;

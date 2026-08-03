@@ -11,6 +11,13 @@
 
 using namespace std;
 
+std::string readFile(const std::string& fileName) {
+    std::stringstream contents;
+    std::fstream file(fileName);
+    contents << file.rdbuf();
+    return contents.str();
+}
+
 int main (int argc, char* argv[]) {
     /* arv 1 = input file
      * argv 2 = output file
@@ -23,13 +30,8 @@ int main (int argc, char* argv[]) {
     }
 
     //Read contents of file to contents_stream string
-    string contents;
-    {
-        stringstream contents_stream;
-        fstream inputFile(argv[1]);
-        contents_stream << inputFile.rdbuf();
-        contents = contents_stream.str();
-    }
+    string contents = readFile(argv[1]);
+
 
     Tokenizer tokenizer(std::move(contents));
     vector<Token> tokens = tokenizer.tokenize();
@@ -39,6 +41,17 @@ int main (int argc, char* argv[]) {
         std::cerr << "Invalid Program" << std::endl;
         exit(EXIT_FAILURE);
     }
+    // for (node::Include include : prog->includes) {
+    //     Tokenizer includeTokenizer(std::move(readFile(include.ident.value.value())));
+    //     std::vector<Token> includeTokens = includeTokenizer.tokenize();
+    //     Parser includeParser(includeTokens);
+    //     std::optional<node::Program> includeProgram = includeParser.parseProgram();
+    //     CodeGen includeCodeGen(std::move(includeProgram.value()));
+    //     string asmStr = includeCodeGen.genProg();
+    //     fstream outputFile("../out.asm", ios::out);
+    //     outputFile << asmStr;
+    // }
+
     CodeGen codeGen(std::move(prog.value()));
     {
         string asmStr = codeGen.genProg();
