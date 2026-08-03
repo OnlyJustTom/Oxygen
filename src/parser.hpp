@@ -3,18 +3,42 @@
 //
 #pragma once
 
+#include <variant>
+
 #include "./tokenize.hpp"
 
 #ifndef OXYGEN_PARSER_HPP
 #define OXYGEN_PARSER_HPP
 
 namespace node {
-    struct Expr {
+
+    struct ExprIntLit {
         Token int_lit;
     };
 
-    struct Exit {
+    struct ExprIdent {
+        Token ident;
+    };
+
+    struct Expr {
+        std::variant<ExprIntLit, ExprIdent> varExpr;
+    };
+
+    struct StmtExit {
         Expr expr;
+    };
+
+    struct StmtLet {
+        Token ident;
+        Expr expr;
+    };
+
+    struct Stmt {
+        std::variant<StmtExit, StmtLet> varStmt;
+    };
+
+    struct Program {
+        std::vector<Stmt> stmts;
     };
 
 }
@@ -26,9 +50,14 @@ public:
 
 
     std::optional<node::Expr> parseExpr() {
-        if (peakToken().has_value() && peakToken().value().type == TokenType::int_lit) {
+        if (peekToken().has_value() && peekToken().value().type == TokenType::int_lit) { //|| peekToken().value().type == TokenType::inc
             return node::Expr{
-                .int_lit = consumeToken()
+                .varExpr = node::ExprIntLit{.int_lit = consumeToken()}
+            };
+        }
+        else if (peekToken().has_value() && peekToken().value().type == TokenType::ident) {
+            return node::Expr{
+                .varExpr = node::ExprIdent{.ident = consumeToken()}
             };
         }
         else {
@@ -36,35 +65,93 @@ public:
         }
     }
 
-    std::optional<node::Exit> parse() {
-        std::optional<node::Exit> exitNode;
-
-        while (peakToken().has_value()) {
-            if (peakToken().value().type == TokenType::exit) {
+    std::optional<node::Stmt> parseStmt() {
+        //Exit statement
+        if (peekToken().has_value() && peekToken().value().type == TokenType::exit && peekToken(1).has_value() && peekToken(1).value().type == TokenType::openParen) {
+            consumeToken();
+            consumeToken();
+            //Check for "exit("
+            node::StmtExit stmtExit;
+            //Eval expression inside exit eg "exit(x);"
+            if (auto nodeExpr = parseExpr()) {
+                stmtExit = node::StmtExit{.expr = nodeExpr.value()};
+            }
+            if (peekToken().has_value() && peekToken().value().type == TokenType::closeParen) {
                 consumeToken();
-                if (auto nodeExpr = parseExpr()) {
-                    exitNode = node::Exit{.expr = nodeExpr.value()};
+            }
+            //Syntax error checking
+            else {
+                std::cerr << "Expected ')'" << std::endl;
+                exit(EXIT_FAILURE);
+            }
+            if (peekToken().has_value() && peekToken().value().type == TokenType::semi) {
+                consumeToken();
+            }
+            else {
+                std::cerr << "Expected ';'" << std::endl;
+                exit(EXIT_FAILURE);
+            }
+            if (peekToken(1).has_value() && peekToken(1).value().type != TokenType::openParen) {
+                std::cerr << "Expected '('" << std::endl;
+                exit(EXIT_FAILURE);
+            }
+            return node::Stmt{.varStmt = stmtExit};
+        }
+        //Let Statement
+        else if (peekToken().has_value() && peekToken().value().type == TokenType::let) {
+                if (peekToken(1).has_value() && peekToken(1).value().type == TokenType::ident) {
+                    if (peekToken(2).has_value() && peekToken(2).value().type == TokenType::equal) {
+                        //Only allow code like "let x ="
+                        consumeToken();
+                        auto stmtLet = node::StmtLet{
+                            //Sets var identifier eg "x"
+                            .ident = consumeToken()
+                        };
+                        consumeToken();
+                        //Evaluates let expression eg let x = 5;
+                        if (auto nodeExpr = parseExpr()) {
+                            stmtLet.expr = nodeExpr.value();
+                        }
+                        //Syntax error checking
+                        else {
+                            std::cerr << "Invalid expression" << std::endl;
+                            exit(EXIT_FAILURE);
+                        }
+                        if (peekToken().has_value() && peekToken().value().type == TokenType::semi) {
+                            consumeToken();
+                        }
+                        else {
+                            std::cerr << "Expected ';'" << std::endl;
+                            exit(EXIT_FAILURE);
+                        }
+                        return node::Stmt{.varStmt = stmtLet};
+                    }
                 }
-                if (peakToken().has_value() && peakToken().value().type == TokenType::semi) {
-                    consumeToken();
-                }
-                else {
-                    std::cerr << "Invalid expression" << std::endl;
-                    exit(EXIT_FAILURE);
-                }
+        }
+        return {};
+    }
+
+    std::optional<node::Program> parseProgram() {
+        node::Program program;
+        while (peekToken().has_value()) {
+            if (auto stmt = parseStmt()) {
+                program.stmts.push_back(stmt.value());
+            }
+            else {
+                std::cerr << "Invalid Statement" << std::endl;
+                exit(EXIT_FAILURE);
             }
         }
-        _cIndex = 0;
-        return exitNode;
+        return program;
     }
 
 private:
-    [[nodiscard]] inline std::optional<Token> peakToken(int ahead = 1) const {
-        if (_cIndex + ahead > _tokens.size()) {
+    [[nodiscard]] inline std::optional<Token> peekToken(int offset = 0) const {
+        if (_cIndex + offset >= _tokens.size()) {
             return {};
         }
         else {
-            return _tokens.at(_cIndex);
+            return _tokens.at(_cIndex + offset);
         }
     }
 

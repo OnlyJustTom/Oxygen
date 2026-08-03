@@ -34,14 +34,14 @@ int main (int argc, char* argv[]) {
     Tokenizer tokenizer(std::move(contents));
     vector<Token> tokens = tokenizer.tokenize();
     Parser parser(tokens);
-    std::optional<node::Exit> tree = parser.parse();
-    if (!tree.has_value()) {
-        std::cerr << "No exit statement found" << std::endl;
+    std::optional<node::Program> prog = parser.parseProgram();
+    if (!prog.has_value()) {
+        std::cerr << "Invalid Program" << std::endl;
         exit(EXIT_FAILURE);
     }
-    CodeGen codeGen(std::move(tree.value()));
+    CodeGen codeGen(std::move(prog.value()));
     {
-        string asmStr = codeGen.codeGen();
+        string asmStr = codeGen.genProg();
         fstream outputFile("../out.asm", ios::out);
         outputFile << asmStr;
     }

@@ -16,7 +16,13 @@
 enum class TokenType {
     exit,
     int_lit,
-    semi
+    semi,
+    openParen,
+    closeParen,
+    ident,
+    let,
+    equal,
+    //inc
 };
 
 
@@ -36,42 +42,58 @@ class Tokenizer {
     inline std::vector<Token> tokenize() {
          std::string buf;
          std::vector<Token> tokens;
-         while (peakToken().has_value()) {
-             if (std::isalpha(peakToken().value())) {
-                 buf.push_back(consumeToken());
-                 while (peakToken().has_value() && std::isalnum(peakToken().value())) {
-                     buf.push_back(consumeToken());
+         while (peekChar().has_value()) {
+             if (std::isalpha(peekChar().value())) {
+                 buf.push_back(consumeChar());
+                 while (peekChar().has_value() && std::isalnum(peekChar().value())) {
+                     buf.push_back(consumeChar());
                  }
                  if (buf == "exit") {
                      tokens.push_back(Token{.type = TokenType::exit});
                      buf.clear();
                      continue;
                  }
+                 if (buf == "let") {
+                     tokens.push_back(Token{.type = TokenType::let});
+                     buf.clear();
+                     continue;
+                 }
                  else {
-                     std::cerr << "You messed up!" << std::endl;
-                     exit(EXIT_FAILURE);
+                     tokens.push_back(Token{.type = TokenType::ident, .value = buf});
+                     buf.clear();
+                     continue;
                  }
              }
-             else if (std::isdigit(peakToken().value())) {
-                 buf.push_back(consumeToken());
-                 while (peakToken().has_value() && std::isdigit(peakToken().value())) {
-                     buf.push_back(consumeToken());
+             else if (std::isdigit(peekChar().value())) {
+                 buf.push_back(consumeChar());
+                 while (peekChar().has_value() && std::isdigit(peekChar().value())) {
+                     buf.push_back(consumeChar());
                  }
                  tokens.push_back(Token{.type = TokenType::int_lit, .value = buf});
                  buf.clear();
              }
-             else if (peakToken().value() == ';') {
+             else if (peekChar().value() == '(') {
+                 consumeChar();
+                 tokens.push_back(Token{.type = TokenType::openParen});
+             }
+             else if (peekChar().value() == ')') {
+                 consumeChar();
+                 tokens.push_back(Token{.type = TokenType::closeParen});
+             }
+             else if (peekChar().value() == ';') {
                  tokens.push_back(Token{.type = TokenType::semi});
-                 consumeToken();
+                 consumeChar();
                  continue;
              }
-             else if(std::isspace(peakToken().value())) {
-                 consumeToken();
+             else if(std::isspace(peekChar().value())) {
+                 consumeChar();
                  continue;
              }
-             else {
-                 std::cerr << "You messed up!" << std::endl;
-                 exit(EXIT_FAILURE);
+
+             else if (peekChar().value() == '=') {
+                 tokens.push_back(Token{.type = TokenType::equal});
+                 consumeChar();
+                 continue;
              }
          }
          _cIndex = 0;
@@ -80,16 +102,16 @@ class Tokenizer {
 
     private:
 
-        [[nodiscard]] inline std::optional<char> peakToken(int ahead = 1) const {
-            if (_cIndex + ahead > _src.length()) {
+        [[nodiscard]] inline std::optional<char> peekChar(int offset = 0) const {
+            if (_cIndex + offset >= _src.length()) {
                 return std::nullopt;
             }
             else {
-                return _src.at(_cIndex);
+                return _src.at(_cIndex + offset);
             }
         }
 
-        inline char consumeToken() {
+        inline char consumeChar() {
             return _src.at(_cIndex++);
         }
 
