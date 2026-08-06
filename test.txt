@@ -1,3 +1,2 @@
-include <testinc.h>
-include <test2.h>
+include <exitCodes.h>
 exit (y);

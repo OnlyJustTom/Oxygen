@@ -14,36 +14,39 @@
 #include <vector>
 
 enum class TokenType {
-    exit,
-    int_lit,
-    semi,
-    openParen,
-    closeParen,
-    ident,
-    let,
-    equal,
-    inc,
-    less,
-    greater,
+    t_exit,
+    t_int_lit,
+    t_semi,
+    t_openParen,
+    t_closeParen,
+    t_ident,
+    t_let,
+    t_equal,
+    t_inc,
+    t_less,
+    t_greater,
 };
 
 
 struct Token {
     TokenType type;
     std::optional<std::string> value {};
+    int lineNum;
+    std::string fileName {};
 };
 
 
 class Tokenizer {
     public:
-    explicit inline Tokenizer(std::string src)
-        : _src(std::move(src)) {
-
+    explicit inline Tokenizer(std::string src, std::string fileName)
+        : _src(std::move(src))
+        , _fileName(std::move(fileName)){
      }
 
     inline std::vector<Token> tokenize() {
          std::string buf;
          std::vector<Token> rawTokens;
+        _lineNum = 1;
          while (peekChar().has_value()) {
              if (std::isalpha(peekChar().value())) {
                  buf.push_back(consumeChar());
@@ -51,12 +54,12 @@ class Tokenizer {
                      buf.push_back(consumeChar());
                  }
                  if (buf == "exit") {
-                     rawTokens.push_back(Token{.type = TokenType::exit});
+                     rawTokens.push_back(Token{.type = TokenType::t_exit, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
                      buf.clear();
                      continue;
                  }
                  if (buf == "let") {
-                     rawTokens.push_back(Token{.type = TokenType::let});
+                     rawTokens.push_back(Token{.type = TokenType::t_let, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
                      buf.clear();
                      continue;
                  }
@@ -72,16 +75,16 @@ class Tokenizer {
                      }
                      if (peekChar().has_value() && peekChar().value() == '>') {
                          consumeChar(); //Consume '>'
-                         rawTokens.push_back(Token{.type = TokenType::inc, .value = buf});
+                         rawTokens.push_back(Token{.type = TokenType::t_inc, .value = buf, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
                          buf.clear();
                      } else {
-                         std::cerr << "Expected '>' to close include statement" << std::endl;
+                         std::cerr << "Expected '>' to close include statement on line: " << _lineNum << " in file: " << _fileName << std::endl;
                          exit(EXIT_FAILURE);
                      }
                      continue;
                  }
                  else {
-                     rawTokens.push_back(Token{.type = TokenType::ident, .value = buf});
+                     rawTokens.push_back(Token{.type = TokenType::t_ident, .value = buf, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
                      buf.clear();
                      continue;
                  }
@@ -91,20 +94,28 @@ class Tokenizer {
                  while (peekChar().has_value() && std::isdigit(peekChar().value())) {
                      buf.push_back(consumeChar());
                  }
-                 rawTokens.push_back(Token{.type = TokenType::int_lit, .value = buf});
+                 rawTokens.push_back(Token{.type = TokenType::t_int_lit, .value = buf, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
                  buf.clear();
              }
              else if (peekChar().value() == '(') {
                  consumeChar();
-                 rawTokens.push_back(Token{.type = TokenType::openParen});
+                 rawTokens.push_back(Token{.type = TokenType::t_openParen, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
              }
              else if (peekChar().value() == ')') {
                  consumeChar();
-                 rawTokens.push_back(Token{.type = TokenType::closeParen});
+                 rawTokens.push_back(Token{.type = TokenType::t_closeParen, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
              }
              else if (peekChar().value() == ';') {
-                 rawTokens.push_back(Token{.type = TokenType::semi});
+                 rawTokens.push_back(Token{.type = TokenType::t_semi, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
                  consumeChar();
+                 continue;
+             }
+             else if (peekChar().value() == '\r' || peekChar().value() == '\n') {
+                 const char newline = consumeChar();
+                 if (newline == '\r' && peekChar().has_value() && peekChar().value() == '\n') {
+                     consumeChar();
+                 }
+                 _lineNum++;
                  continue;
              }
              else if(std::isspace(peekChar().value())) {
@@ -112,17 +123,17 @@ class Tokenizer {
                  continue;
              }
              else if (peekChar().value() == '=') {
-                 rawTokens.push_back(Token{.type = TokenType::equal});
+                 rawTokens.push_back(Token{.type = TokenType::t_equal, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
                  consumeChar();
                  continue;
              }
              else if (peekChar().value() == '>') {
-                 rawTokens.push_back(Token{.type = TokenType::greater});
+                 rawTokens.push_back(Token{.type = TokenType::t_greater, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
                  consumeChar();
                  continue;
              }
              else if (peekChar().value() == '<') {
-                 rawTokens.push_back(Token{.type = TokenType::less});
+                 rawTokens.push_back(Token{.type = TokenType::t_less, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
                  consumeChar();
                  continue;
              }
@@ -130,14 +141,14 @@ class Tokenizer {
         //Check for include statements and recursively tokenise them
         std::vector<Token> processedTokens;
         for (int i = 0; i < rawTokens.size(); i++) {
-            if (rawTokens[i].type == TokenType::inc) {
+            if (rawTokens[i].type == TokenType::t_inc) {
                 if (rawTokens[i].value.has_value()) {
                     std::string pathToFile = rawTokens[i].value.value();
-                    Tokenizer tokenizer(readFile(pathToFile));
+                    Tokenizer tokenizer(readFile(pathToFile), rawTokens[i].value.value());
                     std::vector<Token> includedTokens = tokenizer.tokenize();
                     processedTokens.insert(processedTokens.end(), includedTokens.begin(), includedTokens.end());
                 } else {
-                    std::cerr << "Include token missing file path" << std::endl;
+                    std::cerr << "Missing or wrong file path" << std::endl;
                     exit(EXIT_FAILURE);
                 }
             }
@@ -172,7 +183,9 @@ class Tokenizer {
         }
 
         const std::string _src;
+        const std::string _fileName;
         size_t _cIndex = 0;
+        size_t _lineNum = 1;
 
 };
 

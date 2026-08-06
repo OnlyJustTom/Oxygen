@@ -33,7 +33,7 @@ int main (int argc, char* argv[]) {
     string contents = readFile(argv[1]);
 
 
-    Tokenizer tokenizer(std::move(contents));
+    Tokenizer tokenizer(std::move(contents), argv[1]);
     vector<Token> tokens = tokenizer.tokenize();
     Parser parser(tokens);
     std::optional<node::Program> prog = parser.parseProgram();

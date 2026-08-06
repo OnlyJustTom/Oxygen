@@ -54,12 +54,12 @@ public:
 
 
     std::optional<node::Expr> parseExpr() {
-        if (peekToken().has_value() && peekToken().value().type == TokenType::int_lit) { //|| peekToken().value().type == TokenType::inc
+        if (peekToken().has_value() && peekToken().value().type == TokenType::t_int_lit) { //|| peekToken().value().type == TokenType::inc
             return node::Expr{
                 .varExpr = node::ExprIntLit{.int_lit = consumeToken()}
             };
         }
-        else if (peekToken().has_value() && peekToken().value().type == TokenType::ident) {
+        else if (peekToken().has_value() && peekToken().value().type == TokenType::t_ident) {
             return node::Expr{
                 .varExpr = node::ExprIdent{.ident = consumeToken()}
             };
@@ -71,7 +71,7 @@ public:
 
     std::optional<node::Stmt> parseStmt() {
         //Exit statement
-        if (peekToken().has_value() && peekToken().value().type == TokenType::exit && peekToken(1).has_value() && peekToken(1).value().type == TokenType::openParen) {
+        if (peekToken().has_value() && peekToken().value().type == TokenType::t_exit && peekToken(1).has_value() && peekToken(1).value().type == TokenType::t_openParen) {
             consumeToken();
             consumeToken();
             //Check for "exit("
@@ -80,31 +80,31 @@ public:
             if (auto nodeExpr = parseExpr()) {
                 stmtExit = node::StmtExit{.expr = nodeExpr.value()};
             }
-            if (peekToken().has_value() && peekToken().value().type == TokenType::closeParen) {
+            if (peekToken().has_value() && peekToken().value().type == TokenType::t_closeParen) {
                 consumeToken();
             }
             //Syntax error checking
             else {
-                std::cerr << "Expected ')'" << std::endl;
+                std::cerr << "Expected ')' on line: " << peekToken(-1).value().lineNum << " in file " << peekToken(-1).value().fileName << std::endl;
                 exit(EXIT_FAILURE);
             }
-            if (peekToken().has_value() && peekToken().value().type == TokenType::semi) {
+            if (peekToken().has_value() && peekToken().value().type == TokenType::t_semi) {
                 consumeToken();
             }
             else {
-                std::cerr << "Expected ';'" << std::endl;
+                std::cerr << "Expected ';' on line: " << peekToken(-1).value().lineNum << " in file " << peekToken(-1).value().fileName << std::endl;
                 exit(EXIT_FAILURE);
             }
-            if (peekToken(1).has_value() && peekToken(1).value().type != TokenType::openParen) {
-                std::cerr << "Expected '('" << std::endl;
+            if (peekToken(1).has_value() && peekToken(1).value().type != TokenType::t_openParen) {
+                std::cerr << "Expected '(' on line: " << peekToken(-1).value().lineNum << " in file " << peekToken(-1).value().fileName << std::endl;
                 exit(EXIT_FAILURE);
             }
             return node::Stmt{.varStmt = stmtExit};
         }
         //Let Statement
-        else if (peekToken().has_value() && peekToken().value().type == TokenType::let) {
-                if (peekToken(1).has_value() && peekToken(1).value().type == TokenType::ident) {
-                    if (peekToken(2).has_value() && peekToken(2).value().type == TokenType::equal) {
+        else if (peekToken().has_value() && peekToken().value().type == TokenType::t_let) {
+                if (peekToken(1).has_value() && peekToken(1).value().type == TokenType::t_ident) {
+                    if (peekToken(2).has_value() && peekToken(2).value().type == TokenType::t_equal) {
                         //Only allow code like "let x ="
                         consumeToken();
                         auto stmtLet = node::StmtLet{
@@ -118,14 +118,14 @@ public:
                         }
                         //Syntax error checking
                         else {
-                            std::cerr << "Invalid expression" << std::endl;
+                            std::cerr << "Invalid expression on line: " << peekToken(-1).value().lineNum << " in file " << peekToken(-1).value().fileName << std::endl;
                             exit(EXIT_FAILURE);
                         }
-                        if (peekToken().has_value() && peekToken().value().type == TokenType::semi) {
+                        if (peekToken().has_value() && peekToken().value().type == TokenType::t_semi) {
                             consumeToken();
                         }
                         else {
-                            std::cerr << "Expected ';'" << std::endl;
+                            std::cerr << "Expected ';' on line: " << peekToken(-1).value().lineNum << " in file " << peekToken(-1).value().fileName << std::endl;
                             exit(EXIT_FAILURE);
                         }
                         return node::Stmt{.varStmt = stmtLet};
@@ -143,7 +143,7 @@ public:
                 program.stmts.push_back(stmt.value());
             }
             else {
-                std::cerr << "Invalid Statement" << std::endl;
+                std::cerr << "Invalid Statement in file: " << peekToken().value().fileName << std::endl;
                 exit(EXIT_FAILURE);
             }
         }
