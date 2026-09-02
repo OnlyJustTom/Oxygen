@@ -8,12 +8,17 @@
 #include "./parser.hpp"
 #include "./tokenize.hpp"
 #include "./codeGen.hpp"
+#include "./arenaAlloc.hpp"
 
 using namespace std;
 
 std::string readFile(const std::string& fileName) {
     std::stringstream contents;
     std::fstream file(fileName);
+    if (!file.is_open()) {
+        std::cerr << "Error: Could not open file '" << fileName << "'" << std::endl;
+        exit(EXIT_FAILURE);
+    }
     contents << file.rdbuf();
     return contents.str();
 }
@@ -33,7 +38,7 @@ int main (int argc, char* argv[]) {
     string contents = readFile(argv[1]);
 
 
-    Tokenizer tokenizer(std::move(contents), argv[1]);
+    Tokenizer tokenizer(std::move(contents), argv[1], argv[1]);
     vector<Token> tokens = tokenizer.tokenize();
     Parser parser(tokens);
     std::optional<node::Program> prog = parser.parseProgram();
@@ -41,17 +46,6 @@ int main (int argc, char* argv[]) {
         std::cerr << "Invalid Program" << std::endl;
         exit(EXIT_FAILURE);
     }
-    // for (node::Include include : prog->includes) {
-    //     Tokenizer includeTokenizer(std::move(readFile(include.ident.value.value())));
-    //     std::vector<Token> includeTokens = includeTokenizer.tokenize();
-    //     Parser includeParser(includeTokens);
-    //     std::optional<node::Program> includeProgram = includeParser.parseProgram();
-    //     CodeGen includeCodeGen(std::move(includeProgram.value()));
-    //     string asmStr = includeCodeGen.genProg();
-    //     fstream outputFile("../out.asm", ios::out);
-    //     outputFile << asmStr;
-    // }
-
     CodeGen codeGen(std::move(prog.value()));
     {
         string asmStr = codeGen.genProg();
@@ -59,10 +53,15 @@ int main (int argc, char* argv[]) {
         outputFile << asmStr;
     }
 
-    system("nasm -f elf64 ../out.asm");
-    system("ld -o ../out ../out.o");
+    if (system("nasm -f elf64 ../out.asm -o ../out.o") != 0) {
+        std::cerr << "nasm failed" << std::endl;
+        return EXIT_FAILURE;
+    }
+    if (system("ld -o ../out ../out.o") != 0) {
+        std::cerr << "ld failed" << std::endl;
+        return EXIT_FAILURE;
+    }
 
     return EXIT_SUCCESS;
 }
-
 

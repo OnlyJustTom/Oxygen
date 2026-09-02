@@ -1,2 +1,0 @@
-include <exitCodes.h>
-exit (y);

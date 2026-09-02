@@ -1,0 +1,12 @@
+include <vars.h>
+namespace ns1 {
+    let x = 1;
+    namespace ns2 {
+        let x = 255;
+    }
+}
+
+let x = 15;
+x = x + 10;
+
+exit(x);
