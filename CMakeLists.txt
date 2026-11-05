@@ -9,4 +9,6 @@ add_executable(oxy src/main.cpp
         src/parser.hpp
         src/codeGen.hpp
         src/arenaAlloc.hpp
-        cmake-build-debug-wsl/vars.h)
+        cmake-build-debug-wsl/std.h
+        src/typeCheck.hpp
+        src/ident.hpp)

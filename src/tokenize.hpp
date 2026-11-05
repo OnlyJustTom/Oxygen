@@ -21,6 +21,8 @@ enum class TokenType {
     t_int_lit,
     t_float_lit,
     t_char_lit,
+    t_bool_lit,
+    t_typeName,
     t_semi,
     t_openParen,
     t_closeParen,
@@ -35,6 +37,7 @@ enum class TokenType {
     t_mult,
     t_div,
     t_mod,
+    t_amp,
     t_if,
     t_else,
     t_elif,
@@ -46,21 +49,32 @@ enum class TokenType {
     t_private,
     t_namespaceExplr,
     t_namespace,
+    t_using,
+    t_colon,
+    t_equiv,
+    t_comma,
+    t_func,
+    t_return,
+    t_globalConst,
+    t_const,
+    t_struct,
 };
 
 
 inline std::optional<int> binaryPrecedence(TokenType type) {
     switch (type) {
-        case TokenType::t_plus:
+        case TokenType::t_equiv:
             return 0;
-        case TokenType::t_mult:
+        case TokenType::t_plus:
             return 1;
         case TokenType::t_minus:
-            return 0;
-        case TokenType::t_div:
             return 1;
+        case TokenType::t_mult:
+            return 2;
+        case TokenType::t_div:
+            return 2;
         // case TokenType::t_mod:
-        //     return 2;
+        //     return 3;
         default:
             return {};
     }
@@ -72,7 +86,8 @@ struct Token {
     std::string _namespace {};
     int lineNum;
     std::string fileName {};
-    bool isVisible = false;
+    bool isGlobal = false;
+    bool isConst = false;
 };
 
 
@@ -84,14 +99,26 @@ class Tokenizer {
     , _mainFileName(std::move(mainFileName)) {
      }
 
-    inline std::vector<Token> tokenize() {
+    // sharedNamespaces threads the set of already-claimed namespace names through
+    // recursive include tokenisation so that no two namespaces (declared namespaces
+    // or files, which are themselves namespaces) can share the same name.
+    inline std::vector<Token> tokenize(std::vector<std::string>* sharedNamespaces = nullptr, std::vector<std::string>* sharedIncludedPaths = nullptr) {
          std::string buf;
          std::vector<Token> rawTokens;
         _lineNum = 1;
+        std::vector<std::string> localNamespaces;
+        std::vector<std::string>& claimedNamespaces = (sharedNamespaces != nullptr) ? *sharedNamespaces : localNamespaces;
+        const bool isRootTokenizer = (sharedNamespaces == nullptr);
+        // Tracks every "include <path>" already spliced in anywhere in the include
+        // tree, so a diamond include (two files both including a shared header) is a
+        // no-op on the repeat visit instead of re-claiming (and colliding on) the
+        // header's namespace name.
+        std::vector<std::string> localIncludedPaths;
+        std::vector<std::string>& includedPaths = (sharedIncludedPaths != nullptr) ? *sharedIncludedPaths : localIncludedPaths;
          while (peekChar().has_value()) {
              if (std::isalpha(peekChar().value())) {
                  buf.push_back(consumeChar());
-                 while (peekChar().has_value() && std::isalnum(peekChar().value())) {
+                 while (peekChar().has_value() && std::isalnum(peekChar().value()) || peekChar().value() == '_') {
                      buf.push_back(consumeChar());
                  }
                  if (buf == "exit") {
@@ -154,6 +181,52 @@ class Tokenizer {
                  if (buf == "namespace") {
                     buf.clear();
                     rawTokens.push_back(Token{.type = TokenType::t_namespace, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                     continue;
+                 }
+                 if (buf == "using") {
+                    buf.clear();
+                    rawTokens.push_back(Token{.type = TokenType::t_using, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                    continue;
+                 }
+                 if (buf == "true") {
+                     rawTokens.push_back(Token{.type = TokenType::t_bool_lit, .value = buf, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                     buf.clear();
+                     continue;
+                 }
+                 if (buf == "false") {
+                        rawTokens.push_back(Token{.type = TokenType::t_bool_lit, .value = buf, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                        buf.clear();
+                        continue;
+                 }
+                 if (buf == "int" || buf == "float" || buf == "char" || buf == "bool" || buf =="int64" || buf == "int32" || buf == "int16" || buf == "int8" || buf == "uint64" || buf == "uint32" || buf == "uint16" || buf == "uint8") {
+                     rawTokens.push_back(Token{.type = TokenType::t_typeName, .value = buf, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                     buf.clear();
+                     continue;
+                 }
+                 if (buf == "func") {
+                     rawTokens.push_back(Token{.type = TokenType::t_func, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                     buf.clear();
+                     continue;
+                 }
+                 if (buf == "return") {
+                     rawTokens.push_back(Token{.type = TokenType::t_return, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                     buf.clear();
+                     continue;
+                 }
+                 if (buf == "global") {
+                        rawTokens.push_back(Token{.type = TokenType::t_globalConst, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName, .isGlobal = true});
+                        buf.clear();
+                        continue;
+                 }
+                 if (buf == "const") {
+                        rawTokens.push_back(Token{.type = TokenType::t_globalConst, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName, .isConst = true});
+                        buf.clear();
+                        continue;
+                 }
+                 if (buf == "struct") {
+                        rawTokens.push_back(Token{.type = TokenType::t_struct, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                        buf.clear();
+                        continue;
                  }
                  else {
                      rawTokens.push_back(Token{.type = TokenType::t_ident, .value = buf, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
@@ -161,21 +234,86 @@ class Tokenizer {
                      continue;
                  }
              }
-             else if (std::isdigit(peekChar().value())) {
+             else if (std::isdigit(peekChar().value()) || (peekChar().value() == '.' && peekChar(1).has_value() && std::isdigit(peekChar(1).value()))) {
+                 bool isFloat = false;
                  buf.push_back(consumeChar());
-                 while (peekChar().has_value() && std::isdigit(peekChar().value())) {
-                     buf.push_back(consumeChar());
+                 while (peekChar().has_value()) {
+                     if (std::isdigit(peekChar().value())) {
+                         buf.push_back(consumeChar());
+                     }
+                     else if (peekChar().value() == '.') {
+                         isFloat = true;
+                         buf.push_back(consumeChar());
+                     }
+                     else {
+                         break;
+                     }
                  }
-                 rawTokens.push_back(Token{.type = TokenType::t_int_lit, .value = buf, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                 if (isFloat) {
+                     rawTokens.push_back(Token{.type = TokenType::t_float_lit, .value = buf, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                 }
+                 else {
+                    rawTokens.push_back(Token{.type = TokenType::t_int_lit, .value = buf, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                 }
                  buf.clear();
+             }
+             else if (peekChar().value() == '\'') {
+                 consumeChar(); // opening '
+                 if (!peekChar().has_value()) {
+                     std::cerr << "Unterminated character literal on line: " << _lineNum << " in file: " << _fileName << std::endl;
+                     exit(EXIT_FAILURE);
+                 }
+                 char decoded;
+                 if (peekChar().value() == '\\') {
+                     consumeChar(); // the backslash
+                     if (!peekChar().has_value()) {
+                         std::cerr << "Unterminated escape sequence in character literal on line: " << _lineNum << " in file: " << _fileName << std::endl;
+                         exit(EXIT_FAILURE);
+                     }
+                     const char esc = consumeChar();
+                     switch (esc) {
+                         case 'n':  decoded = '\n'; break;
+                         case 't':  decoded = '\t'; break;
+                         case 'r':  decoded = '\r'; break;
+                         case '0':  decoded = '\0'; break;
+                         case '\\': decoded = '\\'; break;
+                         case '\'': decoded = '\''; break;
+                         case '"':  decoded = '"';  break;
+                         default:
+                             std::cerr << "Unknown escape sequence '\\" << esc << "' in character literal on line: " << _lineNum << " in file: " << _fileName << std::endl;
+                             exit(EXIT_FAILURE);
+                     }
+                 }
+                 else if (peekChar().value() == '\'') {
+                     std::cerr << "Empty character literal on line: " << _lineNum << " in file: " << _fileName << std::endl;
+                     exit(EXIT_FAILURE);
+                 }
+                 else {
+                     decoded = consumeChar();
+                 }
+                 if (!peekChar().has_value() || peekChar().value() != '\'') {
+                     std::cerr << "Expected ' to close character literal on line: " << _lineNum << " in file: " << _fileName << std::endl;
+                     exit(EXIT_FAILURE);
+                 }
+                 consumeChar(); // closing '
+                 // Store the decoded byte value so code gen can treat it like an int literal.
+                 rawTokens.push_back(Token{.type = TokenType::t_char_lit, .value = std::to_string(static_cast<unsigned char>(decoded)), .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                 continue;
+             }
+             else if (peekChar().value() == ',') {
+                 rawTokens.push_back(Token{.type = TokenType::t_comma, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                 consumeChar();
+                 continue;
              }
              else if (peekChar().value() == '(') {
                  consumeChar();
                  rawTokens.push_back(Token{.type = TokenType::t_openParen, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                 continue;
              }
              else if (peekChar().value() == ')') {
                  consumeChar();
                  rawTokens.push_back(Token{.type = TokenType::t_closeParen, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                 continue;
              }
              else if (peekChar().value() == ';') {
                  rawTokens.push_back(Token{.type = TokenType::t_semi, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
@@ -223,8 +361,19 @@ class Tokenizer {
                         consumeChar(); // Consume second ':'
                         continue;
                     }
+                    else{
+                        rawTokens.push_back(Token{.type = TokenType::t_colon, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                        consumeChar(); // Consume single ':'
+                        continue;
+                    }
              }
              else if (peekChar().value() == '=') {
+                 if (peekChar(1).has_value() && peekChar(1).value() == '=') {
+                     rawTokens.push_back(Token{.type = TokenType::t_equiv, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                     consumeChar(); // Consume first '='
+                     consumeChar(); // Consume second '='
+                     continue;
+                 }
                  rawTokens.push_back(Token{.type = TokenType::t_equal, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
                  consumeChar();
                  continue;
@@ -264,6 +413,11 @@ class Tokenizer {
                  consumeChar();
                  continue;
              }
+             else if (peekChar().value() == '&') {
+                 rawTokens.push_back(Token{.type = TokenType::t_amp, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
+                 consumeChar();
+                 continue;
+             }
              else if (peekChar().value() == '{') {
                  rawTokens.push_back(Token{.type = TokenType::t_scpeEntr, .lineNum = static_cast<int>(_lineNum), .fileName = _fileName});
                  consumeChar();
@@ -287,6 +441,12 @@ class Tokenizer {
             }
         }
 
+        // A file is its own namespace, so the main file's name is the first claimed
+        // namespace. Included files claim their name just before they are tokenised.
+        if (isRootTokenizer) {
+            claimNamespaceName(claimedNamespaces, stripFiletoRawName(_mainFileName), "File", -1, _mainFileName);
+        }
+
         //Check for include statements and recursively tokenise them
         std::vector<Token> processedTokens;
         for (size_t i = 0; i < rawTokens.size(); i++) {
@@ -303,16 +463,38 @@ class Tokenizer {
             if (rawTokens[i].type == TokenType::t_inc) {
                 if (rawTokens[i].value.has_value()) {
                     std::string pathToFile = rawTokens[i].value.value();
-                    Tokenizer tokenizer(readFile(pathToFile), rawTokens[i].value.value(), _mainFileName);
-                    std::vector<Token> includedTokens = tokenizer.tokenize();
-                    processedTokens.insert(processedTokens.end(), includedTokens.begin(), includedTokens.end());
+                    const bool alreadyIncluded = std::find(includedPaths.cbegin(), includedPaths.cend(), pathToFile) != includedPaths.cend();
+                    if (!alreadyIncluded) {
+                        includedPaths.push_back(pathToFile);
+                        claimNamespaceName(claimedNamespaces, stripFiletoRawName(pathToFile), "Included file",
+                                           rawTokens[i].lineNum, rawTokens[i].fileName);
+                        Tokenizer tokenizer(readFile(pathToFile), rawTokens[i].value.value(), _mainFileName);
+                        std::vector<Token> includedTokens = tokenizer.tokenize(&claimedNamespaces, &includedPaths);
+                        processedTokens.insert(processedTokens.end(), includedTokens.begin(), includedTokens.end());
+                    }
+                    // else: this exact file was already included elsewhere in the tree;
+                    // skip re-splicing its tokens (acts like a header guard).
                 } else {
                     std::cerr << "Missing or wrong file path" << std::endl;
                     exit(EXIT_FAILURE);
                 }
             }
+            else if (rawTokens[i].type == TokenType::t_using && i + 1 < rawTokens.size() && rawTokens[i + 1].type == TokenType::t_namespace) {
+                i = i + 2; //Skip the "using" and "namespace" tokens
+                rejectSelfReferentialUsing(stripFiletoRawName(rawTokens[i].fileName), rawTokens[i]);
+                if (rawTokens[i].value.has_value()) {
+                    std::vector<Token> usingNamespaceTokens = handleUsingNamespace(rawTokens, stripFiletoRawName(rawTokens[i].value.value()), i, claimedNamespaces);
+                    processedTokens.insert(processedTokens.end(), usingNamespaceTokens.begin(), usingNamespaceTokens.end());
+                    i--;
+
+                }else {
+                    std::cerr << "Expected namespace identifier after 'using namespace' on line: " << rawTokens[i].lineNum << " in file: " << rawTokens[i].fileName << std::endl;
+                }
+
+            }
             else if (rawTokens[i].type == TokenType::t_namespace) {
-                std::vector<Token> namespaceTokens = handleNamespace(rawTokens, stripFiletoRawName(rawTokens[i].fileName), i);
+
+                std::vector<Token> namespaceTokens = handleNamespace(rawTokens, stripFiletoRawName(rawTokens[i].fileName), i, claimedNamespaces);
                 processedTokens.insert(processedTokens.end(), namespaceTokens.begin(), namespaceTokens.end());
                 i--; // handleNamespace advances i to the next token after the namespace block
             }
@@ -352,16 +534,130 @@ class Tokenizer {
             return _src.at(_cIndex++);
         }
 
-    static std::vector<Token> handleNamespace(const std::vector<Token>& rawTokens, const std::string& parentNamespace, size_t& i) {
+    // claimedNamespaces holds every namespace path already in use. Files claim their
+    // bare name (e.g. "vars"); declared namespaces claim their fully-qualified path
+    // (e.g. "vars/ns1/ns2"). Qualifying the path means the same leaf name may be
+    // reused under different parents (ns1::ns2 and ns3::ns2, or a file "test" and a
+    // nested namespace "vars/test") while still rejecting a genuine duplicate: a
+    // second declaration at the exact same path.
+    static void claimNamespaceName(std::vector<std::string>& claimedNamespaces, const std::string& qualifiedName, const std::string& kind, int lineNum, const std::string& fileName) {
+        const bool pathTaken = std::find(claimedNamespaces.cbegin(), claimedNamespaces.cend(), qualifiedName) != claimedNamespaces.cend();
+        if (pathTaken) {
+            std::cerr << kind << " '" << qualifiedName << "' cannot share its name with another namespace";
+            if (lineNum >= 0) {
+                std::cerr << " on line: " << lineNum << " in file: " << fileName;
+            }
+            std::cerr << std::endl;
+            exit(EXIT_FAILURE);
+        }
+        claimedNamespaces.push_back(qualifiedName);
+    }
+
+    static bool doesNamespaceExist(const std::vector<std::string>& claimedNamespaces, const std::string& qualifiedName) {
+        return std::find(claimedNamespaces.cbegin(), claimedNamespaces.cend(), qualifiedName) != claimedNamespaces.cend();
+    }
+
+    // The trailing segment of a qualified namespace path ("vars/test/test2" -> "test2").
+    static std::string namespaceLeaf(const std::string& qualifiedName) {
+        const auto lastSlash = qualifiedName.find_last_of('/');
+        return lastSlash == std::string::npos ? qualifiedName : qualifiedName.substr(lastSlash + 1);
+    }
+
+    // Rejects "using namespace X" written directly inside namespace X. Resolution is
+    // relative to the enclosing namespace, so this would look for a child X/X rather
+    // than re-opening the current scope, which is never what the author means.
+    static void rejectSelfReferentialUsing(const std::string& enclosingNamespace, const Token& namespaceToken) {
+        if (namespaceToken.value.has_value() && namespaceLeaf(enclosingNamespace) == namespaceToken.value.value()) {
+            std::cerr << "Cannot use namespace '" << namespaceToken.value.value()
+                      << "' from within itself on line: " << namespaceToken.lineNum
+                      << " in file: " << namespaceToken.fileName << std::endl;
+            exit(EXIT_FAILURE);
+        }
+    }
+
+    static std::vector<Token> handleUsingNamespace(const std::vector<Token>& rawTokens, const std::string& parentNamespace, size_t& i, std::vector<std::string>& claimedNamespaces) {
             std::vector<Token> processedTokens = {};
-            if (i + 2 >= rawTokens.size() ||
-                !rawTokens[i + 1].value.has_value() ||
-                rawTokens[i + 1].type != TokenType::t_ident) {
+            std::string namespaceName = parentNamespace;
+            if (rawTokens[i+1].type == TokenType::t_namespaceExplr && rawTokens[i+2].type == TokenType::t_ident && rawTokens[i+2].value.has_value()) {
+                i = i+2;
+                namespaceName += "/" + rawTokens[i].value.value();
+                processedTokens = handleUsingNamespace(rawTokens, namespaceName, i, claimedNamespaces);
+                return processedTokens; //Final return after all recursion
+            }
+            else {
+                //nsname = vars/ns1
+                if (!doesNamespaceExist(claimedNamespaces, namespaceName)) {
+                    std::cerr << "Using namespace '" << namespaceName << "' which has not been declared on line: " << rawTokens[i].lineNum << " in file: " << rawTokens[i].fileName << std::endl;
+                    exit(EXIT_FAILURE);
+                }
+                if (rawTokens[i+1].type != TokenType::t_scpeEntr) {
+                    std::cerr << "Expected '{' after using namespace declaration on line: " << rawTokens[i].lineNum << " in file: " << rawTokens[i].fileName << std::endl;
+                    exit(EXIT_FAILURE);
+                }
+                i = i + 2; //Skip the '{' token
+                int scopeDepth = 1;
+
+                while (i < rawTokens.size()) {
+                    if (rawTokens[i].type == TokenType::t_namespace) {
+                        // handleNamespace appends the declared leaf name itself, so pass the
+                        // running namespace unchanged rather than mutating it for later siblings.
+                        std::vector<Token> nestedNamespaceTokens = handleNamespace(rawTokens, namespaceName, i, claimedNamespaces);
+                        processedTokens.insert(processedTokens.end(), nestedNamespaceTokens.begin(), nestedNamespaceTokens.end());
+                        continue;
+                    }
+
+                    if (rawTokens[i].type == TokenType::t_scpeEntr) {
+                        scopeDepth++;
+                    }
+                    if (rawTokens[i].type == TokenType::t_using && i + 1 < rawTokens.size() && rawTokens[i + 1].type == TokenType::t_namespace) {
+                        i = i + 2; // Skip the 'using' and 'namespace' tokens
+                        if (rawTokens[i].value.has_value()) {
+                            rejectSelfReferentialUsing(namespaceName, rawTokens[i]);
+                            const std::string nestedNamespaceName = namespaceName + "/" + rawTokens[i].value.value();
+                            std::vector<Token> nestedUsingNamespaceTokens = handleUsingNamespace(rawTokens, nestedNamespaceName, i, claimedNamespaces);
+                            processedTokens.insert(processedTokens.end(), nestedUsingNamespaceTokens.begin(), nestedUsingNamespaceTokens.end());
+                            // handleUsingNamespace consumes its own closing '}', leaving i on
+                            // the next token, so no adjustment is needed here.
+                            continue;
+                        }
+                        else {
+                            std::cerr << "Expected namespace identifier after 'using namespace' on line: " << rawTokens[i].lineNum << " in file: " << rawTokens[i].fileName << std::endl;
+                            exit(EXIT_FAILURE);
+                        }
+                    }
+                    else if (rawTokens[i].type == TokenType::t_scopeExit) {
+                        scopeDepth--;
+                        if (scopeDepth == 0) {
+                            i++; // consume the namespace closing brace
+                            return processedTokens;
+                        }
+                    }
+
+                    Token namespacedToken = rawTokens[i];
+                    namespacedToken._namespace = namespaceName;
+                    processedTokens.push_back(namespacedToken);
+                    i++;
+                }
+
+                std::cerr << "Expected '}' to close namespace on line: " << rawTokens[i-1].lineNum
+                          << " in file: " << rawTokens[i-1].fileName << std::endl;
+                exit(EXIT_FAILURE);
+                }
+
+            return processedTokens;
+        }
+
+
+    static std::vector<Token> handleNamespace(const std::vector<Token>& rawTokens, const std::string& parentNamespace, size_t& i, std::vector<std::string>& claimedNamespaces) {
+            std::vector<Token> processedTokens = {};
+            std::string namespaceName = {};
+            if (i + 2 >= rawTokens.size() || !rawTokens[i + 1].value.has_value() || rawTokens[i + 1].type != TokenType::t_ident) {
                 std::cerr << "Expected namespace identifier on line: " << rawTokens[i].lineNum << " in file: " << rawTokens[i].fileName << std::endl;
                 exit(EXIT_FAILURE);
             }
+            namespaceName = parentNamespace + "/" + rawTokens[i + 1].value.value(); //Calculated namespace name - i + 1 is ident of namespace name
 
-            const std::string namespaceName = parentNamespace + "/" + rawTokens[i + 1].value.value();
+            claimNamespaceName(claimedNamespaces, namespaceName, "Namespace", rawTokens[i + 1].lineNum, rawTokens[i + 1].fileName);
             if (rawTokens[i + 2].type != TokenType::t_scpeEntr) {
                 std::cerr << "Expected '{' after namespace declaration on line: " << rawTokens[i + 1].lineNum
                           << " in file: " << rawTokens[i + 1].fileName << std::endl;
@@ -369,17 +665,34 @@ class Tokenizer {
             }
 
             i += 3; // skip: namespace <ident> {
+
             int scopeDepth = 1;
 
             while (i < rawTokens.size()) {
                 if (rawTokens[i].type == TokenType::t_namespace) {
-                    std::vector<Token> nestedNamespaceTokens = handleNamespace(rawTokens, namespaceName, i);
+                    std::vector<Token> nestedNamespaceTokens = handleNamespace(rawTokens, namespaceName, i, claimedNamespaces);
                     processedTokens.insert(processedTokens.end(), nestedNamespaceTokens.begin(), nestedNamespaceTokens.end());
                     continue;
                 }
 
                 if (rawTokens[i].type == TokenType::t_scpeEntr) {
                     scopeDepth++;
+                }
+                if (rawTokens[i].type == TokenType::t_using && i + 1 < rawTokens.size() && rawTokens[i + 1].type == TokenType::t_namespace) {
+                    i = i + 2; // Skip the 'using' and 'namespace' tokens
+                    if (rawTokens[i].value.has_value()) {
+                        rejectSelfReferentialUsing(namespaceName, rawTokens[i]);
+                        const std::string nestedNamespaceName = namespaceName + "/" + rawTokens[i].value.value();
+                        std::vector<Token> nestedUsingNamespaceTokens = handleUsingNamespace(rawTokens, nestedNamespaceName, i, claimedNamespaces);
+                        processedTokens.insert(processedTokens.end(), nestedUsingNamespaceTokens.begin(), nestedUsingNamespaceTokens.end());
+                        // handleUsingNamespace consumes its own closing '}', leaving i on
+                        // the next token, so no adjustment is needed here.
+                        continue;
+                    }
+                    else {
+                        std::cerr << "Expected namespace identifier after 'using namespace' on line: " << rawTokens[i].lineNum << " in file: " << rawTokens[i].fileName << std::endl;
+                        exit(EXIT_FAILURE);
+                    }
                 }
                 else if (rawTokens[i].type == TokenType::t_scopeExit) {
                     scopeDepth--;

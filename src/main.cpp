@@ -9,6 +9,8 @@
 #include "./tokenize.hpp"
 #include "./codeGen.hpp"
 #include "./arenaAlloc.hpp"
+#include "./typeCheck.hpp"
+#include "ident.hpp"
 
 using namespace std;
 
@@ -42,10 +44,8 @@ int main (int argc, char* argv[]) {
     vector<Token> tokens = tokenizer.tokenize();
     Parser parser(tokens);
     std::optional<node::Program> prog = parser.parseProgram();
-    if (!prog.has_value()) {
-        std::cerr << "Invalid Program" << std::endl;
-        exit(EXIT_FAILURE);
-    }
+    typeCheck checker(prog.value());
+    checker.checkProgram();
     CodeGen codeGen(std::move(prog.value()));
     {
         string asmStr = codeGen.genProg();
